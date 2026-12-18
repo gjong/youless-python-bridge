@@ -191,6 +191,33 @@ class YoulessAPITest(unittest.TestCase):
         mock_get.assert_any_call('http://192.1.1.1/e', auth=None, timeout=2)
         mock_get.assert_any_call('http://192.1.1.1/f', auth=None, timeout=2)
 
+    @patch('youless_api.gateway.requests.get', side_effect=mock_ls120)
+    def test_ls120_gas_reading_across_updates(self, mock_get: MagicMock):
+        api = YoulessAPI(test_host)
+        api.initialize()
+
+        response = Mock(ok=True, headers={'Content-Type': 'application/json'})
+
+        def read_device(url, **kwargs):
+            if url == f'http://{test_host}/e':
+                return response
+            return mock_ls120(url, **kwargs)
+
+        mock_get.side_effect = read_device
+        for gas, expected in [
+            ({'gas': 1.5}, 1.5),
+            ({}, None),
+            ({'gas': 0.0}, 0.0),
+            ({'gas': None}, None),
+            ({'gas': 1.6}, 1.6),
+        ]:
+            with self.subTest(gas=gas):
+                gts = int(datetime.now().strftime("%y%m%d%H%M"))
+                response.json.return_value = [{'net': 100.0, 'pwr': 42, 'gts': gts, **gas}]
+                api.update()
+                self.assertEqual(api.gas_meter.value, expected)
+                self.assertEqual(api.current_power_usage.value, 42)
+
     @patch('youless_api.gateway.requests.get', side_effect=mock_ls120_reported)
     def test_device_ls120_reported_issues(self, mock_get: MagicMock):
         api = YoulessAPI(test_host)
